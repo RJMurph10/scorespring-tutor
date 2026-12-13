@@ -72,6 +72,26 @@ h1, h2, h3 { font-family: var(--display); text-wrap: balance; margin: 0; }
 .page { padding: 28px 0 64px; }
 .page h1 { font-size: 26px; }
 .lede { max-width: 64ch; margin: 6px 0 24px; }
+.dates { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+@media (max-width: 720px) { .dates { grid-template-columns: 1fr; } }
+.datecard { background: var(--sheet); border: 1px solid var(--line); border-radius: 14px; padding: 16px 18px; display: grid; gap: 6px; align-content: start; }
+.dc-top { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+.dc-exam { font-size: 13px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+.dc-count { font-size: 14px; color: var(--accent); font-weight: 600; white-space: nowrap; }
+.dc-count b { font-size: 28px; line-height: 1; margin-right: 2px; }
+.dc-date { font-size: 20px; font-weight: 700; letter-spacing: -0.01em; }
+.dc-status { font-size: 13.5px; font-weight: 600; padding: 3px 10px; border-radius: 999px; justify-self: start; }
+.dc-status.open { background: var(--good-soft); color: var(--good); }
+.dc-status.soon { background: #fff3d6; color: #8a5a00; }
+.dc-status.closed, .dc-status.wait { background: var(--paper); color: var(--muted); border: 1px solid var(--line); }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .dc-status.soon { background: #3a3018; color: #f2c35b; } }
+:root[data-theme="dark"] .dc-status.soon { background: #3a3018; color: #f2c35b; }
+.dc-also { font-size: 13.5px; }
+.dc-later { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font-size: 13px; margin-top: 2px; }
+.dc-chip { border: 1px solid var(--line); border-radius: 999px; padding: 1px 9px; font-variant-numeric: tabular-nums; }
+.dc-link { font-size: 13px; margin-top: 4px; }
+.dc-none { margin: 0; }
+.dc-foot { font-size: 12px; margin: 8px 0 26px; }
 .examgrid { display: grid; gap: 28px; grid-template-columns: 1fr 1fr; }
 @media (max-width: 860px) { .examgrid { grid-template-columns: 1fr; } }
 .examcol h2 { font-size: 15px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin-bottom: 10px; }
@@ -376,6 +396,63 @@ function route() {
   renderHome();
 }
 
+/* ---------------- upcoming official test dates ----------------
+   From College Board (satsuite.collegeboard.org/sat/dates-deadlines) and ACT
+   (act.org national test dates), checked December 11, 2026. U.S. weekend/national dates.
+   [test date, registration deadline, late registration deadline]; null = not announced yet. */
+const TEST_DATES = {
+  SAT: { url: "https://satsuite.collegeboard.org/sat/dates-deadlines", tz: "ET", dates: [
+    ["2026-12-05", "2026-11-20", "2026-11-24"],
+    ["2027-03-06", "2027-02-19", "2027-02-23"],
+    ["2027-05-01", "2027-04-16", "2027-04-20"],
+    ["2027-06-05", "2027-05-21", "2027-05-25"],
+    // 2027–28 dates College Board lists as anticipated; deadlines not announced yet
+    ["2027-08-28", null, null], ["2027-09-18", null, null], ["2027-10-09", null, null],
+    ["2027-11-06", null, null], ["2027-12-04", null, null],
+  ] },
+  ACT: { url: "https://www.act.org/content/act/en/products-and-services/the-act/registration/test-dates.html", tz: "CT", dates: [
+    ["2026-12-12", "2026-11-09", "2026-11-29"],
+    ["2027-02-27", "2027-01-22", "2027-02-09"],
+    ["2027-04-10", "2027-03-05", "2027-03-23"],
+    ["2027-06-12", "2027-05-07", "2027-05-25"],
+    ["2027-07-10", "2027-06-04", "2027-06-22"],
+  ] },
+};
+const dayOf = (iso) => { const [y, m, d] = iso.split("-").map(Number); return new Date(y, m - 1, d); };
+const todayDay = () => { const n = new Date(); return new Date(n.getFullYear(), n.getMonth(), n.getDate()); };
+const daysUntil = (iso) => Math.round((dayOf(iso) - todayDay()) / 86400000);
+const fmtDate = (iso, opts) => dayOf(iso).toLocaleDateString("en-US", opts || { month: "short", day: "numeric" });
+const inDays = (n) => (n === 0 ? "today" : n === 1 ? "tomorrow" : `in ${n} days`);
+function regStatus(entry, tz) {
+  const [, reg, late] = entry;
+  if (!reg) return { cls: "wait", text: "Registration hasn't opened yet" };
+  const r = daysUntil(reg), l = daysUntil(late);
+  if (r >= 0) return { cls: r <= 7 ? "soon" : "open", text: `Register by ${fmtDate(reg)} (${inDays(r)})` };
+  if (l >= 0) return { cls: "soon", text: `Late registration until ${fmtDate(late)}, ${inDays(l)} · extra fee` };
+  return { cls: "closed", text: "Registration is closed" };
+}
+function dateCard(exam) {
+  const info = TEST_DATES[exam];
+  const upcoming = info.dates.filter((e) => daysUntil(e[0]) >= 0);
+  if (!upcoming.length) return `<article class="datecard"><div class="dc-exam">${exam}</div><p class="dc-none">No upcoming dates listed here yet.</p><a class="dc-link" href="${info.url}" target="_blank" rel="noopener">See official ${exam} dates ↗</a></article>`;
+  const next = upcoming[0]; const n = daysUntil(next[0]); const st = regStatus(next, info.tz);
+  const openNext = st.cls === "closed" ? upcoming.slice(1).find((e) => e[1] && daysUntil(e[2]) >= 0) : null;
+  const later = upcoming.slice(1, 4);
+  return `<article class="datecard" aria-label="Next ${exam} test date">
+    <div class="dc-top"><span class="dc-exam">Next ${exam}</span><span class="dc-count num">${n === 0 ? "Today" : n === 1 ? "Tomorrow" : `<b>${n}</b> days`}</span></div>
+    <div class="dc-date">${fmtDate(next[0], { weekday: "short", month: "long", day: "numeric", year: "numeric" })}</div>
+    <div class="dc-status ${st.cls}">${st.text}</div>
+    ${openNext ? `<div class="dc-also">Next date you can still sign up for: <b>${fmtDate(openNext[0], { month: "short", day: "numeric", year: "numeric" })}</b> · ${regStatus(openNext, info.tz).text.replace(/^R/, "r")}</div>` : ""}
+    ${later.length ? `<div class="dc-later"><span class="muted">Later:</span> ${later.map((e) => `<span class="dc-chip">${fmtDate(e[0], { month: "short", day: "numeric", year: dayOf(e[0]).getFullYear() !== dayOf(next[0]).getFullYear() ? "numeric" : undefined })}${e[1] ? "" : "*"}</span>`).join("")}</div>` : ""}
+    <a class="dc-link" href="${info.url}" target="_blank" rel="noopener">Official ${exam} dates and registration ↗</a>
+  </article>`;
+}
+function dateCards() {
+  const anticipated = ["SAT", "ACT"].some((ex) => TEST_DATES[ex].dates.filter((e) => daysUntil(e[0]) >= 0).slice(1, 4).some((e) => !e[1]));
+  return `<section class="dates" aria-label="Upcoming test dates">${dateCard("SAT")}${dateCard("ACT")}</section>
+    <p class="dc-foot muted">U.S. test dates from College Board and ACT. SAT deadlines end at 11:59 p.m. Eastern; ACT deadlines at 11:59 p.m. Central.${anticipated ? " * Anticipated date; registration not open yet." : ""}</p>`;
+}
+
 function renderHome() {
   S.view.testId = null;
   const col = (exam, fmt) => {
@@ -383,7 +460,7 @@ function renderHome() {
     return `<section class="examcol"><h2>${exam}</h2><p class="fmt muted small">${fmt}</p><div class="cards">${ts.map(card).join("")}</div></section>`;
   };
   $app.innerHTML = `<div class="wrap page">
-
+    ${dateCards()}
     <div class="examgrid">
       ${col("SAT", "Reading and Writing 27 + 27 · Math 22 + 22")}
       ${col("ACT", "English 50 · Math 45 · Reading 36 · Science 40")}
